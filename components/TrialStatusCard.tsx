@@ -2,7 +2,7 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { TriangleAlert } from 'lucide-react-native';
 import { GlassCard } from '@/components/ui/GlassBackground';
 import GlassButton from '@/components/ui/GlassButton';
-import { remainingTrialDays, STARTER_PRICE } from '@/lib/trial';
+import { remainingTrialDays, STARTER_PRICE, TRIAL_DAYS } from '@/lib/trial';
 import { stamp, outfit } from '@/theme';
 
 interface TrialStatusCardProps {
@@ -56,7 +56,7 @@ export default function TrialStatusCard({
       </View>
       <Text style={styles.body}>
         {ended
-          ? `The 14-day trial is over. Starter is $${STARTER_PRICE}/month to keep the QR working.`
+          ? `The ${TRIAL_DAYS}-day trial is over. Starter is $${STARTER_PRICE}/month to keep the QR working.`
           : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left. Starter is $${STARTER_PRICE}/month after ${endLabel}. No card yet.`}
       </Text>
       {error ? <Text style={styles.error}>{error}</Text> : null}

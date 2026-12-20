@@ -1,4 +1,5 @@
-export const TRIAL_DAYS = 14;
+/** Standard trial is 14 days. Temporary thank-you: +30 days for new signups until Bekim ends the promo. */
+export const TRIAL_DAYS = 44;
 export const STARTER_PRICE = 10;
 
 export type PaidPlan = 'basic' | 'premium';

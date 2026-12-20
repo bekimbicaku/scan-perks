@@ -24,6 +24,7 @@ import {
 import { parseBirthdayInput } from '@/lib/birthday';
 import { acquisitionFields, clearOwnerIntent, getOwnerIntent, saveOwnerIntent } from '@/lib/businessStart';
 import { getPostAuthHref } from '@/lib/postAuth';
+import { TRIAL_DAYS } from '@/lib/trial';
 import { Mail, User, Lock, ArrowRight, Gift, Cake } from 'lucide-react-native';
 import GlassBackground, { GlassCard } from '@/components/ui/GlassBackground';
 import GlassInput from '@/components/ui/GlassInput';
@@ -159,7 +160,7 @@ export default function RegisterScreen() {
               <Text style={styles.title}>{forBusiness ? 'Open your venue' : 'Create your account'}</Text>
               <Text style={styles.subtitle}>
                 {forBusiness
-                  ? '14 days free. No card. Then you print a counter QR.'
+                  ? `${TRIAL_DAYS} days free. No card. Then you print a counter QR.`
                   : 'One minute to start scanning, collecting stamps, and unlocking rewards.'}
               </Text>
             </View>

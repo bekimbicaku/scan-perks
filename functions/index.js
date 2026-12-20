@@ -460,7 +460,7 @@ exports.createCheckoutSession = functions
         const requestedTrial = Number(req.body && req.body.trialDays);
         const trialDays =
           Number.isFinite(requestedTrial) && requestedTrial >= 1
-            ? Math.min(14, Math.floor(requestedTrial))
+            ? Math.min(44, Math.floor(requestedTrial))
             : 0;
 
         const successUrl =

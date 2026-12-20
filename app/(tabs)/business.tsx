@@ -59,7 +59,7 @@ import {
 import { persistOwnerAcquisition } from '@/lib/businessStart';
 import { createVenueWithQr } from '@/lib/createTrialVenue';
 import { openStripeCheckout } from '@/lib/stripeCheckout';
-import { remainingTrialDays, toDate } from '@/lib/trial';
+import { remainingTrialDays, toDate, TRIAL_DAYS } from '@/lib/trial';
 
 type BusinessType = 'Bar' | 'Pizzeria' | 'Restaurant' | 'Cafe' | 'Other';
 type Step = 'intro' | 'register' | 'loyalty' | 'payment' | 'qr-type' | 'success';
@@ -928,7 +928,7 @@ export default function BusinessScreen() {
       </View>
       <Text style={styles.formTitle}>How should customers stamp?</Text>
       <Text style={styles.formSubtitle}>
-        14 days free. No card today. Starter is ${PLANS.basic.price}/month after the trial. Counter QR is the right poster for most cafes.
+        {TRIAL_DAYS} days free. No card today. Starter is ${PLANS.basic.price}/month after the trial. Counter QR is the right poster for most cafes.
       </Text>
       
       <View style={[styles.qrOptions, isCompact && styles.qrOptionsCompact]}>
@@ -978,7 +978,7 @@ export default function BusinessScreen() {
       <Text style={styles.successTitle}>{businessData.name} is live</Text>
       <Text style={styles.successDescription}>
         {businessData.planStatus === 'trial'
-          ? `Your QR is live for 14 days with no card. Print it and put it on the counter. Starter is $${PLANS.basic.price}/month after the trial.`
+          ? `Your QR is live for ${TRIAL_DAYS} days with no card. Print it and put it on the counter. Starter is $${PLANS.basic.price}/month after the trial.`
           : 'Print your QR, put it on the counter, and start stamping. Welcome stamps and birthday treats are already on.'}
       </Text>
       {auth.currentUser?.uid ? (

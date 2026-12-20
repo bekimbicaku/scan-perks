@@ -54,15 +54,17 @@ assert.equal(billing.planStatus, 'trial');
 assert.equal(billing.isActive, true);
 assert.equal(billing.isPremium, false);
 assert.equal(billing.trialEndsAt?.toISOString(), trialEnd.toISOString());
-assert.equal(scanBlockReason(billing, 0, new Date('2026-10-10T00:00:00.000Z')), null);
+const dayMs = 24 * 60 * 60 * 1000;
+assert.equal(TRIAL_DAYS, 44);
+assert.equal(scanBlockReason(billing, 0, new Date(start.getTime() + 9 * dayMs)), null);
 assert.match(
-  scanBlockReason(billing, 0, new Date('2026-10-15T00:00:00.000Z')) || '',
+  scanBlockReason(billing, 0, new Date(start.getTime() + TRIAL_DAYS * dayMs)) || '',
   /trial has ended/
 );
-assert.equal(isVenueLive(billing, new Date('2026-10-10T00:00:00.000Z')), true);
-assert.equal(isVenueLive(billing, new Date('2026-10-16T00:00:00.000Z')), false);
-assert.equal(remainingTrialDays(billing.trialEndsAt, new Date('2026-10-10T00:00:00.000Z')), 5);
-assert.equal(isTrialExpired(billing.trialEndsAt, new Date('2026-10-14T23:00:00.000Z')), false);
+assert.equal(isVenueLive(billing, new Date(start.getTime() + 9 * dayMs)), true);
+assert.equal(isVenueLive(billing, new Date(start.getTime() + (TRIAL_DAYS + 1) * dayMs)), false);
+assert.equal(remainingTrialDays(billing.trialEndsAt, new Date(start.getTime() + 9 * dayMs)), TRIAL_DAYS - 9);
+assert.equal(isTrialExpired(billing.trialEndsAt, new Date(start.getTime() + (TRIAL_DAYS - 1) * dayMs + 23 * 60 * 60 * 1000)), false);
 
 const paid = buildVenueBillingFields({ now: start, alreadyPaid: true, paidPlan: 'premium' });
 assert.equal(paid.planStatus, 'active');
@@ -71,7 +73,8 @@ assert.equal(paid.trialEndsAt, null);
 assert.equal(scanBlockReason(paid, 0, new Date('2027-01-01T00:00:00.000Z')), null);
 
 assert.equal(clampTrialDays(14), 14);
-assert.equal(clampTrialDays(40), 14);
+assert.equal(clampTrialDays(40), 40);
+assert.equal(clampTrialDays(50), 44);
 assert.equal(clampTrialDays(0), undefined);
 assert.equal(clampTrialDays('nope'), undefined);
 
