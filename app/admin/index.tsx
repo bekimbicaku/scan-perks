@@ -7,6 +7,8 @@ import {
   TextInput,
   ActivityIndicator,
   RefreshControl,
+  Modal,
+  Pressable,
 } from 'react-native';
 import { router } from 'expo-router';
 import {
@@ -27,8 +29,13 @@ import {
   type AdminDashboardMetrics,
   type AdminBusinessRow,
 } from '@/lib/adminMetrics';
-import { fetchAdminStripeRevenue, type AdminStripeRevenue } from '@/lib/adminApi';
-import { remainingTrialDays } from '@/lib/trial';
+import {
+  extendTrialThankYou,
+  fetchAdminStripeRevenue,
+  type AdminStripeRevenue,
+} from '@/lib/adminApi';
+import { remainingTrialDays, TRIAL_THANK_YOU_DAYS } from '@/lib/trial';
+import { TRIAL_THANK_YOU_EMAIL } from '@/lib/trialThankYouEmail';
 import { stamp, outfit } from '@/theme';
 
 function formatDate(value: Date | null): string {
@@ -71,6 +78,11 @@ export default function AdminDashboardScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [selectedTrialId, setSelectedTrialId] = useState<string | null>(null);
+  const [thankYouConfirmOpen, setThankYouConfirmOpen] = useState(false);
+  const [thankYouBusy, setThankYouBusy] = useState(false);
+  const [thankYouError, setThankYouError] = useState<string | null>(null);
+  const [thankYouOk, setThankYouOk] = useState<string | null>(null);
 
   const load = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -120,6 +132,42 @@ export default function AdminDashboardScreen() {
     metrics && metrics.scansPrior7d > 0
       ? Math.round(((metrics.scansLast7d - metrics.scansPrior7d) / metrics.scansPrior7d) * 100)
       : null;
+
+  const trialOwners = useMemo(() => {
+    return (metrics?.businesses || []).filter(
+      (row) => row.planStatus === 'trial' && row.trialEndsAt
+    );
+  }, [metrics]);
+
+  const selectedTrial = trialOwners.find((row) => row.id === selectedTrialId) || null;
+  const selectedNeedsEmailOnly = Boolean(
+    selectedTrial?.trialThankYouGrantedAt && !selectedTrial.trialThankYouEmailSentAt
+  );
+
+  const runThankYou = async () => {
+    if (!selectedTrial) return;
+    setThankYouBusy(true);
+    setThankYouError(null);
+    setThankYouOk(null);
+    try {
+      const result = await extendTrialThankYou({
+        businessId: selectedTrial.id,
+        emailOnly: selectedNeedsEmailOnly,
+      });
+      setThankYouConfirmOpen(false);
+      setThankYouOk(
+        selectedNeedsEmailOnly
+          ? `Thank-you email sent to ${selectedTrial.owner?.email || selectedTrial.email}.`
+          : `Added ${result.daysAdded} days. New trial end ${new Date(result.trialEndsAt).toLocaleString()}. Thank-you email sent.`
+      );
+      await load(true);
+    } catch (err) {
+      setThankYouError(err instanceof Error ? err.message : 'Trial thank-you failed');
+      await load(true);
+    } finally {
+      setThankYouBusy(false);
+    }
+  };
 
   return (
     <ScreenContainer
@@ -288,6 +336,67 @@ export default function AdminDashboardScreen() {
             </>
           ) : null}
 
+          <Text style={styles.sectionTitle}>Trial thank-you</Text>
+          <View style={styles.metaBlock}>
+            <Text style={styles.metaText}>
+              Pick an owner on trial, add {TRIAL_THANK_YOU_DAYS} days to the trial end date, and send
+              the thank-you email. Confirm before it runs.
+            </Text>
+            {trialOwners.length === 0 ? (
+              <Text style={styles.metaMuted}>No trial owners to pick.</Text>
+            ) : (
+              trialOwners.map((row) => {
+                const selected = row.id === selectedTrialId;
+                const granted = Boolean(row.trialThankYouGrantedAt);
+                return (
+                  <TouchableOpacity
+                    key={`trial-${row.id}`}
+                    style={[styles.pickRow, selected && styles.pickRowSelected]}
+                    onPress={() => {
+                      setSelectedTrialId(row.id);
+                      setThankYouError(null);
+                      setThankYouOk(null);
+                    }}
+                  >
+                    <Text style={styles.rowTitle}>{row.name}</Text>
+                    <Text style={styles.rowMeta}>{ownerLabel(row)}</Text>
+                    <Text style={styles.rowSub}>
+                      {planLabel(row)}
+                      {row.trialEndsAt ? ` · ends ${formatDate(row.trialEndsAt)}` : ''}
+                      {granted ? ' · 30-day thank-you already added' : ''}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })
+            )}
+            {thankYouError ? <Text style={styles.error}>{thankYouError}</Text> : null}
+            {thankYouOk ? <Text style={styles.ok}>{thankYouOk}</Text> : null}
+            <TouchableOpacity
+              style={[
+                styles.thankYouButton,
+                (!selectedTrial ||
+                  thankYouBusy ||
+                  (selectedTrial.trialThankYouGrantedAt && selectedTrial.trialThankYouEmailSentAt)) &&
+                  styles.disabled,
+              ]}
+              disabled={
+                !selectedTrial ||
+                thankYouBusy ||
+                Boolean(selectedTrial.trialThankYouGrantedAt && selectedTrial.trialThankYouEmailSentAt)
+              }
+              onPress={() => {
+                setThankYouError(null);
+                setThankYouConfirmOpen(true);
+              }}
+            >
+              <Text style={styles.thankYouButtonText}>
+                {selectedNeedsEmailOnly
+                  ? 'Send thank-you email…'
+                  : `Add ${TRIAL_THANK_YOU_DAYS} days and send email…`}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
           <Text style={styles.sectionTitle}>All businesses</Text>
           <View style={styles.searchWrap}>
             <Search size={18} color={stamp.input} />
@@ -328,6 +437,61 @@ export default function AdminDashboardScreen() {
           )}
         </>
       ) : null}
+
+      <Modal
+        visible={thankYouConfirmOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => !thankYouBusy && setThankYouConfirmOpen(false)}
+      >
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => !thankYouBusy && setThankYouConfirmOpen(false)}
+        >
+          <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
+            <Text style={styles.modalTitle}>
+              {selectedNeedsEmailOnly ? 'Send thank-you email' : 'Extend trial and send email'}
+            </Text>
+            <Text style={styles.modalBody}>
+              {selectedTrial
+                ? `${selectedTrial.name} · ${ownerLabel(selectedTrial)}`
+                : 'No owner selected'}
+            </Text>
+            {selectedTrial?.trialEndsAt && !selectedNeedsEmailOnly ? (
+              <Text style={styles.modalBody}>
+                Trial end moves from {selectedTrial.trialEndsAt.toLocaleString()} to{' '}
+                {new Date(
+                  selectedTrial.trialEndsAt.getTime() + TRIAL_THANK_YOU_DAYS * 24 * 60 * 60 * 1000
+                ).toLocaleString()}
+                .
+              </Text>
+            ) : null}
+            <Text style={styles.modalBody}>Subject: {TRIAL_THANK_YOU_EMAIL.subject}</Text>
+            <Text style={styles.modalBody}>{TRIAL_THANK_YOU_EMAIL.body}</Text>
+            {thankYouError ? <Text style={styles.error}>{thankYouError}</Text> : null}
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalCancel}
+                disabled={thankYouBusy}
+                onPress={() => setThankYouConfirmOpen(false)}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.modalConfirm}
+                disabled={thankYouBusy}
+                onPress={runThankYou}
+              >
+                {thankYouBusy ? (
+                  <ActivityIndicator color={stamp.white} />
+                ) : (
+                  <Text style={styles.modalConfirmText}>Confirm</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </ScreenContainer>
   );
 }
@@ -406,6 +570,89 @@ const styles = StyleSheet.create({
     fontFamily: outfit.medium,
     color: stamp.danger,
     fontSize: 14,
+  },
+  ok: {
+    fontFamily: outfit.medium,
+    color: stamp.mintText,
+    fontSize: 14,
+  },
+  pickRow: {
+    borderWidth: 1,
+    borderColor: stamp.line,
+    borderRadius: 14,
+    padding: 12,
+    gap: 3,
+    backgroundColor: stamp.mist,
+  },
+  pickRowSelected: {
+    borderColor: stamp.deep,
+    backgroundColor: stamp.skyTint,
+  },
+  thankYouButton: {
+    marginTop: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 48,
+    borderRadius: 14,
+    backgroundColor: stamp.deep,
+  },
+  thankYouButtonText: {
+    fontFamily: outfit.semibold,
+    color: stamp.white,
+  },
+  disabled: { opacity: 0.45 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(6, 42, 68, 0.48)',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  modalCard: {
+    backgroundColor: stamp.white,
+    borderRadius: 18,
+    padding: 18,
+    gap: 10,
+  },
+  modalTitle: {
+    fontFamily: outfit.bold,
+    fontSize: 18,
+    color: stamp.deep,
+  },
+  modalBody: {
+    fontFamily: outfit.regular,
+    fontSize: 14,
+    color: stamp.muted,
+    lineHeight: 20,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 8,
+  },
+  modalCancel: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: stamp.line,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCancelText: {
+    fontFamily: outfit.semibold,
+    color: stamp.deep,
+  },
+  modalConfirm: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: 12,
+    backgroundColor: stamp.deep,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalConfirmText: {
+    fontFamily: outfit.semibold,
+    color: stamp.white,
   },
   sectionLabel: {
     fontFamily: outfit.semibold,

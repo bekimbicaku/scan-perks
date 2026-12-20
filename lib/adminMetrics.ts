@@ -48,6 +48,8 @@ export type AdminBusinessRow = {
   scansLast7d: number;
   scansPrior7d: number;
   trialEndsAt: Date | null;
+  trialThankYouGrantedAt: Date | null;
+  trialThankYouEmailSentAt: Date | null;
   createdAt: Date | null;
   ownerId: string;
   owner: AdminOwnerInfo | null;
@@ -329,6 +331,8 @@ export async function loadAdminDashboardMetrics(): Promise<AdminDashboardMetrics
       scansLast7d: last7,
       scansPrior7d: prior7,
       trialEndsAt,
+      trialThankYouGrantedAt: toDate(data.trialThankYouGrantedAt),
+      trialThankYouEmailSentAt: toDate(data.trialThankYouEmailSentAt),
       createdAt: toDate(data.createdAt),
       ownerId,
       owner,
@@ -450,6 +454,8 @@ export async function loadAdminBusinessDetail(businessId: string): Promise<Admin
     scansLast7d: last7,
     scansPrior7d: prior7,
     trialEndsAt: toDate(data.trialEndsAt),
+    trialThankYouGrantedAt: toDate(data.trialThankYouGrantedAt),
+    trialThankYouEmailSentAt: toDate(data.trialThankYouEmailSentAt),
     createdAt: toDate(data.createdAt),
     ownerId,
     owner,

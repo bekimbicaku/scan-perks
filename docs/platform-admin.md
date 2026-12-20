@@ -18,7 +18,7 @@ Restricted to platform admins only — not every business owner.
 
 3. **Deploy**  
    - Ship Firestore rules (`firebase deploy --only firestore:rules`).  
-   - Deploy functions so ban/delete can disable/delete Auth users (`firebase deploy --only functions:platformAdmin`).
+   - Deploy functions so ban/delete, price override, promo send, and trial thank-you can run (`firebase deploy --only functions:platformAdmin`).
 
 Open `https://app.scan-perks.com/admin` while signed in with an allowlisted email.
 
@@ -38,6 +38,7 @@ Signed-in platform admins see a **Platform admin** button on the Profile tab (ab
 - Scans last 7d vs prior 7d from `businesses/{id}/analytics/daily`  
 - Customer + scan totals from `businesses/{id}/statistics/scans`  
 - Searchable business list + detail (plan, trial, owner, Stripe ids)  
+- **/admin** trial thank-you: pick an owner on trial, add 30 days to `trialEndsAt` on the business and user docs, and send the ready thank-you email. Same action is on business detail. Confirm required. Uses `platformAdmin` action `extendTrialThankYou` (Admin SDK). Client rules cannot edit `trialEndsAt`.
 - Per-business Stripe **price override** on business detail (confirm required)  
   - `months = 0`: keep override until changed again  
   - `months ≥ 1`: Stripe subscription schedule reverts to the original price after N billing cycles  
