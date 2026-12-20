@@ -10,7 +10,8 @@ type AdminAction =
   | 'revenue'
   | 'setPriceOverride'
   | 'sendPromo'
-  | 'emailStatus';
+  | 'emailStatus'
+  | 'extendTrialThankYou';
 
 export type AdminActionResult = {
   ok: boolean;
@@ -172,4 +173,30 @@ export function sendAdminPromo(input: {
 /** Whether Resend env/config is present on platformAdmin (never returns secret values). */
 export function fetchAdminEmailStatus(): Promise<AdminEmailStatus> {
   return postAdmin<AdminEmailStatus>({ action: 'emailStatus' });
+}
+
+export type AdminExtendTrialResult = {
+  ok: boolean;
+  action: 'extendTrialThankYou';
+  businessId: string;
+  ownerId: string;
+  daysAdded: number;
+  previousTrialEndsAt: string;
+  trialEndsAt: string;
+  emailSent: boolean;
+  emailError?: string | null;
+  error?: string;
+};
+
+/** Add 30 days to one owner's trial end and send the thank-you email. Confirm required. */
+export function extendTrialThankYou(input: {
+  businessId: string;
+  emailOnly?: boolean;
+}): Promise<AdminExtendTrialResult> {
+  return postAdmin<AdminExtendTrialResult>({
+    action: 'extendTrialThankYou',
+    confirm: true,
+    businessId: input.businessId,
+    emailOnly: input.emailOnly === true,
+  });
 }

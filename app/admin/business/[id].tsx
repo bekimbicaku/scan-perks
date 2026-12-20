@@ -13,8 +13,9 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
 import ScreenContainer from '@/components/ui/ScreenContainer';
 import { loadAdminBusinessDetail, type AdminBusinessRow } from '@/lib/adminMetrics';
-import { setBusinessPriceOverride } from '@/lib/adminApi';
-import { remainingTrialDays } from '@/lib/trial';
+import { extendTrialThankYou, setBusinessPriceOverride } from '@/lib/adminApi';
+import { remainingTrialDays, TRIAL_THANK_YOU_DAYS } from '@/lib/trial';
+import { TRIAL_THANK_YOU_EMAIL } from '@/lib/trialThankYouEmail';
 import { stamp, outfit } from '@/theme';
 
 function formatDate(value: Date | null): string {
@@ -34,6 +35,8 @@ export default function AdminBusinessDetailScreen() {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionOk, setActionOk] = useState<string | null>(null);
+  const [thankYouConfirmOpen, setThankYouConfirmOpen] = useState(false);
+  const [thankYouBusy, setThankYouBusy] = useState(false);
 
   const reload = useCallback(async () => {
     if (!businessId) {
@@ -74,6 +77,38 @@ export default function AdminBusinessDetailScreen() {
     Number.isFinite(monthsInt) && monthsInt > 0
       ? `After ${monthsInt} billing cycle${monthsInt === 1 ? '' : 's'}, Stripe schedule reverts to the original price.`
       : 'Override is kept until you change it again (no automatic revert).';
+
+  const thankYouEmailOnly = Boolean(
+    business?.trialThankYouGrantedAt && !business.trialThankYouEmailSentAt
+  );
+  const thankYouDone = Boolean(
+    business?.trialThankYouGrantedAt && business.trialThankYouEmailSentAt
+  );
+
+  const applyThankYou = async () => {
+    if (!business) return;
+    setThankYouBusy(true);
+    setActionError(null);
+    setActionOk(null);
+    try {
+      const result = await extendTrialThankYou({
+        businessId: business.id,
+        emailOnly: thankYouEmailOnly,
+      });
+      setThankYouConfirmOpen(false);
+      setActionOk(
+        thankYouEmailOnly
+          ? 'Thank-you email sent.'
+          : `Added ${result.daysAdded} days. New trial end ${new Date(result.trialEndsAt).toLocaleString()}. Thank-you email sent.`
+      );
+      await reload();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Trial thank-you failed');
+      await reload();
+    } finally {
+      setThankYouBusy(false);
+    }
+  };
 
   const applyOverride = async () => {
     if (!business) return;
@@ -164,6 +199,34 @@ export default function AdminBusinessDetailScreen() {
             <Detail label="Last seen" value={formatDate(owner?.lastSeenAt || null)} />
           </View>
 
+          {business.planStatus === 'trial' ? (
+            <>
+              <Text style={styles.ownerHeading}>Trial thank-you</Text>
+              <Text style={styles.hint}>
+                Add {TRIAL_THANK_YOU_DAYS} days to this owner’s trial end date and send the thank-you
+                email. Confirm before it runs.
+              </Text>
+              {thankYouDone ? (
+                <Text style={styles.ok}>The 30-day thank-you was already added and emailed.</Text>
+              ) : (
+                <TouchableOpacity
+                  style={[styles.linkButton, thankYouBusy && styles.disabled]}
+                  disabled={thankYouBusy}
+                  onPress={() => {
+                    setActionError(null);
+                    setThankYouConfirmOpen(true);
+                  }}
+                >
+                  <Text style={styles.linkText}>
+                    {thankYouEmailOnly
+                      ? 'Send thank-you email…'
+                      : `Add ${TRIAL_THANK_YOU_DAYS} days and send email…`}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </>
+          ) : null}
+
           <Text style={styles.ownerHeading}>Price override</Text>
           {business.priceOverride ? (
             <Text style={styles.hint}>
@@ -215,6 +278,61 @@ export default function AdminBusinessDetailScreen() {
           </TouchableOpacity>
         </View>
       ) : null}
+
+      <Modal
+        visible={thankYouConfirmOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => !thankYouBusy && setThankYouConfirmOpen(false)}
+      >
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => !thankYouBusy && setThankYouConfirmOpen(false)}
+        >
+          <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
+            <Text style={styles.modalTitle}>
+              {thankYouEmailOnly ? 'Send thank-you email' : 'Extend trial and send email'}
+            </Text>
+            <Text style={styles.modalBody}>
+              {business?.name || 'This venue'} · {owner?.email || business?.email || 'no email'}
+            </Text>
+            {business?.trialEndsAt && !thankYouEmailOnly ? (
+              <Text style={styles.modalBody}>
+                Trial end moves from {formatDate(business.trialEndsAt)} to{' '}
+                {formatDate(
+                  new Date(
+                    business.trialEndsAt.getTime() + TRIAL_THANK_YOU_DAYS * 24 * 60 * 60 * 1000
+                  )
+                )}
+                .
+              </Text>
+            ) : null}
+            <Text style={styles.modalBody}>Subject: {TRIAL_THANK_YOU_EMAIL.subject}</Text>
+            <Text style={styles.modalBody}>{TRIAL_THANK_YOU_EMAIL.body}</Text>
+            {actionError ? <Text style={styles.error}>{actionError}</Text> : null}
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalCancel}
+                disabled={thankYouBusy}
+                onPress={() => setThankYouConfirmOpen(false)}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.modalConfirm}
+                disabled={thankYouBusy}
+                onPress={applyThankYou}
+              >
+                {thankYouBusy ? (
+                  <ActivityIndicator color={stamp.white} />
+                ) : (
+                  <Text style={styles.modalConfirmText}>Confirm</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       <Modal visible={confirmOpen} transparent animationType="fade" onRequestClose={() => setConfirmOpen(false)}>
         <Pressable style={styles.modalBackdrop} onPress={() => !busy && setConfirmOpen(false)}>

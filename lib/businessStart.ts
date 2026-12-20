@@ -3,6 +3,7 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { getDb } from './firebase';
 import { normalizeCafeName, validateCafeName } from './cafeRequestRecord';
 import { getAppWebOrigin } from './referral';
+import { TRIAL_DAYS } from './trial';
 
 const INTENT_KEY = '@scan_perks_owner_intent';
 const GO_LIVE_KEY = (userId: string) => `@scan_perks_golive_${userId}`;
@@ -160,7 +161,7 @@ export function buildBusinessStartUrl(input: { from: string; cafe: string }) {
 }
 
 export function askCafeMessage(cafe: string, link: string) {
-  return `Can you put a Scan Perks stamp card on the counter at ${cafe}? Setup is in the app. 14 days free, no card. ${link}`;
+  return `Can you put a Scan Perks stamp card on the counter at ${cafe}? Setup is in the app. ${TRIAL_DAYS} days free, no card. ${link}`;
 }
 
 export function customerPost(input: {

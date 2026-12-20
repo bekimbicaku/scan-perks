@@ -460,7 +460,7 @@ exports.createCheckoutSession = functions
         const requestedTrial = Number(req.body && req.body.trialDays);
         const trialDays =
           Number.isFinite(requestedTrial) && requestedTrial >= 1
-            ? Math.min(14, Math.floor(requestedTrial))
+            ? Math.min(44, Math.floor(requestedTrial))
             : 0;
 
         const successUrl =
@@ -721,6 +721,155 @@ async function sendExpoPushToken(token, title, body, data) {
   if (ticket && ticket.status === 'error') {
     throw new Error(ticket.message || 'Expo push ticket error');
   }
+}
+
+const TRIAL_THANK_YOU_DAYS = 30;
+const TRIAL_THANK_YOU_EMAIL = {
+  subject: 'Thank you — 30 extra days on your trial',
+  body: [
+    'Thank you for starting a Scan Perks trial.',
+    '',
+    'I added 30 extra days to your trial.',
+    '',
+    '— Bekim',
+  ].join('\n'),
+};
+
+function firestoreDate(value) {
+  if (!value) return null;
+  if (typeof value.toDate === 'function') {
+    const date = value.toDate();
+    return date instanceof Date && !Number.isNaN(date.getTime()) ? date : null;
+  }
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+async function sendExactResendEmail(config, to, subject, text) {
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${config.resendKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      from: config.resendFrom,
+      to: [to],
+      subject,
+      text,
+    }),
+  });
+  if (!response.ok) {
+    const payload = await response.text();
+    throw new Error(`Resend failed (${response.status}): ${payload.slice(0, 300)}`);
+  }
+}
+
+async function resolveOwnerEmail(ownerId, businessData, userData) {
+  const userEmail = userData && typeof userData.email === 'string' ? userData.email.trim() : '';
+  if (userEmail.includes('@')) return userEmail;
+  const businessEmail =
+    businessData && typeof businessData.email === 'string' ? businessData.email.trim() : '';
+  if (businessEmail.includes('@')) return businessEmail;
+  try {
+    const authUser = await admin.auth().getUser(ownerId);
+    if (authUser.email) return authUser.email;
+  } catch (error) {
+    console.error('[platformAdmin] owner email lookup failed', ownerId);
+  }
+  return '';
+}
+
+async function extendTrialThankYou({ businessId, emailOnly, adminUid }) {
+  const businessRef = admin.firestore().collection('businesses').doc(businessId);
+  const businessSnap = await businessRef.get();
+  if (!businessSnap.exists) {
+    throw new Error('Business not found');
+  }
+
+  const businessData = businessSnap.data() || {};
+  const ownerId =
+    typeof businessData.ownerId === 'string' && businessData.ownerId.trim()
+      ? businessData.ownerId.trim()
+      : businessId;
+  const userRef = admin.firestore().collection('users').doc(ownerId);
+  const userSnap = await userRef.get();
+  const userData = userSnap.exists ? userSnap.data() || {} : {};
+
+  if (businessData.planStatus !== 'trial') {
+    throw new Error('This venue is not on a trial');
+  }
+
+  const currentEnd = firestoreDate(businessData.trialEndsAt);
+  if (!currentEnd) {
+    throw new Error('This venue has no trial end date');
+  }
+
+  const alreadyGranted = Boolean(businessData.trialThankYouGrantedAt);
+  if (emailOnly) {
+    if (!alreadyGranted) {
+      throw new Error('Extend the trial before sending the thank-you email');
+    }
+  } else if (alreadyGranted) {
+    throw new Error('This trial already received the 30-day thank-you extension');
+  }
+
+  const config = getResendConfig();
+  if (!resendEmailReady(config)) {
+    throw new Error(resendSetupError());
+  }
+
+  const ownerEmail = await resolveOwnerEmail(ownerId, businessData, userData);
+  if (!ownerEmail) {
+    throw new Error('Owner email is missing');
+  }
+
+  let nextEnd = currentEnd;
+  if (!emailOnly) {
+    nextEnd = new Date(currentEnd.getTime() + TRIAL_THANK_YOU_DAYS * 24 * 60 * 60 * 1000);
+    const grantFields = {
+      trialEndsAt: nextEnd,
+      trialThankYouGrantedAt: admin.firestore.FieldValue.serverTimestamp(),
+      trialThankYouGrantedBy: adminUid,
+      trialThankYouDaysAdded: TRIAL_THANK_YOU_DAYS,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    };
+    await businessRef.set(grantFields, { merge: true });
+    await userRef.set(grantFields, { merge: true });
+  }
+
+  let emailSent = false;
+  let emailError = null;
+  try {
+    await sendExactResendEmail(
+      config,
+      ownerEmail,
+      TRIAL_THANK_YOU_EMAIL.subject,
+      TRIAL_THANK_YOU_EMAIL.body
+    );
+    emailSent = true;
+    const sentFields = {
+      trialThankYouEmailSentAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    };
+    await businessRef.set(sentFields, { merge: true });
+    await userRef.set(sentFields, { merge: true });
+  } catch (error) {
+    emailError = error.message || 'Thank-you email failed';
+  }
+
+  return {
+    businessId,
+    ownerId,
+    daysAdded: emailOnly ? 0 : TRIAL_THANK_YOU_DAYS,
+    previousTrialEndsAt: currentEnd.toISOString(),
+    trialEndsAt: nextEnd.toISOString(),
+    emailSent,
+    emailError,
+  };
 }
 
 async function sendPromoResendEmail(config, to, name, title, body) {
@@ -1150,6 +1299,37 @@ exports.platformAdmin = functions
           });
         }
 
+        if (action === 'extendTrialThankYou') {
+          if (req.body?.confirm !== true) {
+            return res.status(400).json({
+              error: 'confirm: true is required before extending a trial or sending the thank-you email',
+            });
+          }
+          const businessId =
+            typeof req.body.businessId === 'string' ? req.body.businessId.trim() : '';
+          if (!businessId) {
+            return res.status(400).json({ error: 'businessId is required' });
+          }
+          const result = await extendTrialThankYou({
+            businessId,
+            emailOnly: req.body.emailOnly === true,
+            adminUid: decoded.uid,
+          });
+          if (!result.emailSent) {
+            return res.status(502).json({
+              ok: false,
+              action: 'extendTrialThankYou',
+              error: result.emailError || 'Thank-you email failed',
+              ...result,
+            });
+          }
+          return res.json({
+            ok: true,
+            action: 'extendTrialThankYou',
+            ...result,
+          });
+        }
+
         if (action === 'sendPromo') {
           if (req.body?.confirm !== true) {
             return res.status(400).json({
@@ -1285,7 +1465,7 @@ exports.platformAdmin = functions
 
         return res.status(400).json({
           error:
-            'Unknown action. Use ban, unban, delete, revenue, setPriceOverride, sendPromo, or emailStatus.',
+            'Unknown action. Use ban, unban, delete, revenue, setPriceOverride, sendPromo, emailStatus, or extendTrialThankYou.',
         });
       } catch (error) {
         console.error('[platformAdmin] error:', error);
