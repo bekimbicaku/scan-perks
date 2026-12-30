@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  compareVersions,
   isRemoteVersionNewer,
   RemoteVersionInfo,
   STORE_LINKS,
@@ -60,8 +61,15 @@ export async function checkForAppUpdate(): Promise<{
     return { available: false, remote, local };
   }
 
+  // Web has no native build number, so a higher version.json build with the same
+  // version string is treated as the page already loaded, not a store update.
+  const available =
+    Platform.OS === 'web'
+      ? compareVersions(remote.version, local.version) > 0
+      : isRemoteVersionNewer(remote, local.version, local.buildNumber);
+
   return {
-    available: isRemoteVersionNewer(remote, local.version, local.buildNumber),
+    available,
     remote,
     local,
   };

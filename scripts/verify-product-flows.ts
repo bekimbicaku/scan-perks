@@ -55,7 +55,7 @@ assert.equal(billing.isActive, true);
 assert.equal(billing.isPremium, false);
 assert.equal(billing.trialEndsAt?.toISOString(), trialEnd.toISOString());
 const dayMs = 24 * 60 * 60 * 1000;
-assert.equal(TRIAL_DAYS, 44);
+assert.equal(TRIAL_DAYS, 15);
 assert.equal(scanBlockReason(billing, 0, new Date(start.getTime() + 9 * dayMs)), null);
 assert.match(
   scanBlockReason(billing, 0, new Date(start.getTime() + TRIAL_DAYS * dayMs)) || '',
@@ -73,8 +73,9 @@ assert.equal(paid.trialEndsAt, null);
 assert.equal(scanBlockReason(paid, 0, new Date('2027-01-01T00:00:00.000Z')), null);
 
 assert.equal(clampTrialDays(14), 14);
-assert.equal(clampTrialDays(40), 40);
-assert.equal(clampTrialDays(50), 44);
+assert.equal(clampTrialDays(15), 15);
+assert.equal(clampTrialDays(40), 15);
+assert.equal(clampTrialDays(50), 15);
 assert.equal(clampTrialDays(0), undefined);
 assert.equal(clampTrialDays('nope'), undefined);
 
